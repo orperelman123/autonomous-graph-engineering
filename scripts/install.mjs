@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -44,19 +45,33 @@ if (basename(pluginTarget) !== "prompt-refiner" || pluginTarget === homedir()) {
   throw new Error("plugin target must end in a dedicated prompt-refiner directory");
 }
 
-function run(command, args, cwd = root) {
-  const windowsNpm = process.platform === "win32" && command === "npm";
-  const commandLine = [command, ...args]
-    .map((value) => {
-      const text = String(value).replaceAll('"', '""');
-      return /\s/.test(text) ? `"${text}"` : text;
-    })
-    .join(" ");
-  execFileSync(
-    windowsNpm ? process.env.ComSpec ?? "cmd.exe" : command,
-    windowsNpm ? ["/d", "/s", "/c", commandLine] : args,
-    { cwd, stdio: "inherit" },
+function resolveWindowsNpmCli() {
+  const bundled = join(
+    dirname(process.execPath),
+    "node_modules",
+    "npm",
+    "bin",
+    "npm-cli.js",
   );
+  if (existsSync(bundled)) {
+    return bundled;
+  }
+  const envCli = process.env.npm_execpath;
+  if (typeof envCli === "string" && envCli.endsWith("npm-cli.js") && existsSync(envCli)) {
+    return envCli;
+  }
+  throw new Error("Could not locate npm-cli.js for Windows installation");
+}
+
+function run(command, args, cwd = root) {
+  if (process.platform === "win32" && command === "npm") {
+    execFileSync(process.execPath, [resolveWindowsNpmCli(), ...args], {
+      cwd,
+      stdio: "inherit",
+    });
+    return;
+  }
+  execFileSync(command, args, { cwd, stdio: "inherit" });
 }
 
 const temporary = `${pluginTarget}.installing-${process.pid}`;
